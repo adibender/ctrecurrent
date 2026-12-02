@@ -39,20 +39,33 @@ ct_to_recurrent(
 \item{time_unit}{character(1) Time unit for \code{survey_duration} and the resulting \code{t.start}/\code{t.stop} columns. One of \code{"days"} (default), \code{"hours"}, \code{"mins"}, \code{"secs"}, or \code{"weeks"}.}
 }
 \value{
-A dataframe containing:
+A dataframe with one row per recurrent event or censoring time, and one
+survey per observation of the primary species. The name of the site column is the
+one given in \code{site_var}, likewise for \code{datetime_var}. Columns:
 \describe{
-\item{Site}{Camera-trap site ID}
-\item{ID}{Survey ID}
-\item{primary}{primary species starting the survey}
-\item{datetime_primary}{Timestamp of the start of the survey (i.e. of the primary species observation)}
-\item{DateTime}{Timestamp of the recurrent event (i.e. of the secondary species observation)}
-\item{t.start}{Time since the start of the survey}
-\item{t.stop}{Time since the last event, which can be the primary species or a previous secondary species}
-\item{event}{Binary, 1 = recurrent event, 0 = censoring event}
-\item{enum}{Event number within the survey}
-\item{Event_type}{Either the recurrent event, giving the name of the secondary species, or a censoring event and the reason of censoring}
-\item{...}{Any covariate attached to the dataset}
+\item{Site}{Camera-trap site ID (named as in \code{site_var})}
+\item{survey_id}{Survey ID, \code{<site>-<number of the censoring observation>}}
+\item{datetime_primary}{Timestamp of the start of the survey, i.e. of the primary species observation}
+\item{primary}{Primary species starting the survey}
+\item{secondary}{Secondary species, i.e. the species whose observations are the recurrent events}
+\item{DateTime}{Timestamp of the row (named as in \code{datetime_var}): the secondary
+observation for an event, the end of the survey for a censoring time}
+\item{t.start}{Time since the primary observation at the start of the interval}
+\item{t.stop}{Time since the primary observation at the event or censoring time}
+\item{event}{Binary, 1 = recurrent event, 0 = censoring}
+\item{Event_type}{The name of the secondary species for an event, or the reason for
+censoring: \code{"Censoring Species"} when a primary or tertiary observation ends
+the survey, \code{"CT removed"} when no further observation follows at the site,
+\code{"Survey end"} when \code{survey_duration} is reached}
+\item{enum}{Row number within the survey}
 }
+
+Covariates attached to the input are not carried through; join them back on
+\code{site_var} and \code{datetime_var} if needed.
+
+A survey runs over the half-open interval \code{[0, survey_duration)}: an observation
+of the secondary species falling exactly on \code{survey_duration} is counted as the
+censoring time, not as an event.
 }
 \description{
 Takes a camera trap dataset as input (site ID, timestamp and species name) and return a recurrent event dataset.

@@ -1,3 +1,46 @@
+# ctrecurrent 0.2.0
+
+## Surveys without a secondary observation were dropped
+
+`ct_to_recurrent()` returned a survey only for those observations of the primary
+species that were followed by an observation of the secondary species before the
+survey ended, although the documentation states that a survey is created after each
+observation of the primary species.
+
+Dropping those surveys removes exposure time during which no event occurred, without
+removing any events, so the event rate can be overestimated; by how much depends on
+how often the secondary species did not appear. **Releases 0.1.0 to 0.1.4 are
+affected; earlier analyses should be re-run.**
+
+Surveys are now built from the observations of the primary species, and every survey
+carries its own censoring row.
+
+## Other changes
+
+- Censoring rows of type "Survey end" carried the timestamp of the discarded late
+  observation in the `DateTime` column instead of `datetime_primary + survey_duration`,
+  so `DateTime` and `t.stop` contradicted each other. Fixed.
+- `Event_type` is returned again. It has been documented since the first release but
+  was dropped from the output: `"Censoring Species"` when a primary or tertiary
+  observation ends the survey, `"CT removed"` when no further observation follows at
+  the site, `"Survey end"` when `survey_duration` is reached, and otherwise the name
+  of the secondary species.
+- A survey now runs over the half-open interval `[0, survey_duration)`. An observation
+  of the secondary species falling exactly on `survey_duration` is the censoring time
+  rather than an event.
+- Ties in timestamps are separated by one second per additional row, which also works
+  for three or more simultaneous observations.
+- The `status` column is no longer returned. It was constant zero and carried no
+  information; `reda::Recur()` treats an unspecified `terminal` argument the same way.
+- `@return` no longer claims that covariates attached to the input are carried
+  through; they are not, and never were. Join them back on the site and timestamp
+  columns.
+- New test file `test-invariants.R` checks the documented contract -- one survey per
+  observation of the primary species, one censoring row per survey, contiguous
+  intervals within `survey_duration`, `DateTime` consistent with `t.stop`, invariance
+  to input row order -- rather than freezing the output of a particular run, which is
+  what the previous test did and why the defect went unnoticed.
+
 # ctrecurrent 0.1.4
 
 - Fixed duplicate censoring rows when a secondary observation is immediately followed by a tertiary/censoring species. Censoring rows are now built from a clean pre-computed snapshot (`next_species`/`next_time`) rather than via `lead()` on the mutated data (#10).

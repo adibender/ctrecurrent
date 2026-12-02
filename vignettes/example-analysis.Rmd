@@ -94,7 +94,7 @@ recu = ct_to_recurrent(
   site_var        = "Site",
   survey_end_date = end_date,
   survey_duration = 30)
-recu |> select(Site, survey_id, t.start, t.stop, event, status, enum)
+recu |> select(Site, survey_id, t.start, t.stop, event, enum)
 
 # Merge covariate information with recurrent events data table
 cov = murphy %>%
@@ -106,14 +106,14 @@ data |> select(Site, survey_id, primary, secondary, t.start, t.stop, event, matr
 
 # Events plot
 reReg::plotEvents(
-  Recur(t.start %to% t.stop, survey_id, event, status) ~ 1,
+  Recur(t.start %to% t.stop, survey_id, event) ~ 1,
   data = data,
   xlab = "Time in days",
   ylab = "Subjects arranged by terminal time")
 
 # By levels of matrix landscape
 reReg::plotEvents(
-  Recur(t.start %to% t.stop, survey_id, event, status) ~ matrix,
+  Recur(t.start %to% t.stop, survey_id, event) ~ matrix,
   data = data,
   xlab = "Time in days",
   ylab = "Subjects arranged by terminal time")

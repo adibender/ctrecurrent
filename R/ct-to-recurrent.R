@@ -20,20 +20,33 @@
 #' @param site_var Name of the variable that contains Site ID.
 #'
 #'
-#' @return A dataframe containing:
+#' @return A dataframe with one row per recurrent event or censoring time, and one
+#' survey per observation of the primary species. The name of the site column is the
+#' one given in \code{site_var}, likewise for \code{datetime_var}. Columns:
 #' \describe{
-#'   \item{Site}{Camera-trap site ID}
-#'   \item{ID}{Survey ID}
-#'   \item{primary}{primary species starting the survey}
-#'   \item{datetime_primary}{Timestamp of the start of the survey (i.e. of the primary species observation)}
-#'   \item{DateTime}{Timestamp of the recurrent event (i.e. of the secondary species observation)}
-#'   \item{t.start}{Time since the start of the survey}
-#'   \item{t.stop}{Time since the last event, which can be the primary species or a previous secondary species}
-#'   \item{event}{Binary, 1 = recurrent event, 0 = censoring event}
-#'   \item{enum}{Event number within the survey}
-#'   \item{Event_type}{Either the recurrent event, giving the name of the secondary species, or a censoring event and the reason of censoring}
-#'   \item{...}{Any covariate attached to the dataset}
+#'   \item{Site}{Camera-trap site ID (named as in \code{site_var})}
+#'   \item{survey_id}{Survey ID, \code{<site>-<number of the censoring observation>}}
+#'   \item{datetime_primary}{Timestamp of the start of the survey, i.e. of the primary species observation}
+#'   \item{primary}{Primary species starting the survey}
+#'   \item{secondary}{Secondary species, i.e. the species whose observations are the recurrent events}
+#'   \item{DateTime}{Timestamp of the row (named as in \code{datetime_var}): the secondary
+#'     observation for an event, the end of the survey for a censoring time}
+#'   \item{t.start}{Time since the primary observation at the start of the interval}
+#'   \item{t.stop}{Time since the primary observation at the event or censoring time}
+#'   \item{event}{Binary, 1 = recurrent event, 0 = censoring}
+#'   \item{Event_type}{The name of the secondary species for an event, or the reason for
+#'     censoring: \code{"Censoring Species"} when a primary or tertiary observation ends
+#'     the survey, \code{"CT removed"} when no further observation follows at the site,
+#'     \code{"Survey end"} when \code{survey_duration} is reached}
+#'   \item{enum}{Row number within the survey}
 #' }
+#'
+#' Covariates attached to the input are not carried through; join them back on
+#' \code{site_var} and \code{datetime_var} if needed.
+#'
+#' A survey runs over the half-open interval \code{[0, survey_duration)}: an observation
+#' of the secondary species falling exactly on \code{survey_duration} is counted as the
+#' censoring time, not as an event.
 #'
 #' @import magrittr
 #' @import dplyr
@@ -43,18 +56,18 @@
 #'
 #' @export
 #'
-ct_to_recurrent = function(
-  data,
-  primary,
-  secondary,
-  survey_duration = 10,
-  datetime_var    = "DateTime",
-  species_var     = "Species",
-  site_var        = "Site",
-  tertiary        = NULL,
-  survey_end_date = NULL,
-  time_unit       = "days") {
-
+ct_to_recurrent <- function(
+    data,
+    primary,
+    secondary,
+    survey_duration = 10,
+    datetime_var    = "DateTime",
+    species_var     = "Species",
+    site_var        = "Site",
+    tertiary        = NULL,
+    survey_end_date = NULL,
+    time_unit       = "days") {
+  
   # Check inputs
   checkmate::assert_data_frame(data)
   checkmate::assert_character(primary, any.missing = FALSE, min.len = 1, unique = TRUE)
@@ -65,140 +78,91 @@ ct_to_recurrent = function(
   checkmate::assert_class(data[[datetime_var]], "POSIXt")
   checkmate::assert_string(species_var)
   checkmate::assert_string(site_var)
-
-  if (is.null(tertiary)) {
-    tertiary = setdiff(unique(data[[species_var]]), c(primary, secondary))
-  }
-
-  if (is.null(survey_end_date)) {
-    survey_end_date = max(data[[datetime_var]])
-  }
-
-  data = data %>%
+  
+  # Internal copies: avoids any clash with columns called "primary"/"secondary"
+  prim <- primary
+  sec  <- secondary
+  
+  if (is.null(tertiary))
+    tertiary <- setdiff(unique(data[[species_var]]), c(prim, sec))
+  if (is.null(survey_end_date))
+    survey_end_date <- max(data[[datetime_var]])
+  
+  # One second in the chosen unit, used to separate tied timestamps
+  eps <- as.numeric(as.difftime(1, units = "secs"), units = time_unit)
+  
+  # Minimal frame with fixed internal names
+  d <- data %>%
     mutate(across(where(is.factor), as.character)) %>%
-    filter(
-      .data[[species_var]] %in% c(primary, secondary, tertiary) &
-      .data[[datetime_var]] <= survey_end_date) %>%
-    group_by(across(all_of(site_var))) %>%
-    arrange(.data[[datetime_var]], .by_group = TRUE) %>%
-
-    # ID of the primary event (Site + Primary event number)
-    mutate(PrimaryObs = ifelse(.data[[species_var]] %in% c(primary), 1, 0) %>% cumsum(),
-           CensoringObs =  ifelse(.data[[species_var]] %in% c(primary, tertiary), 1, 0) %>% cumsum(),
-           survey_id = paste0(.data[[site_var]], "-", .data[["CensoringObs"]])) %>%
-    filter(.data[["PrimaryObs"]] != 0) %>% # Remove secondary events before the first primary events
-    mutate(Event_type = .data[[species_var]]) %>% # Event type (now = species, later will be change by the type of censoring event if needed)
-
-    dplyr::select(all_of(c(site_var, "PrimaryObs", "survey_id", datetime_var, species_var,
-      "Event_type"))) %>%
-    arrange(.data[[site_var]], .data[[datetime_var]])
-
-  # Precompute next species/time on a clean snapshot to avoid duplicate censoring rows
-  base <- data %>%
-    group_by(across(all_of(site_var))) %>%
-    arrange(.data[[datetime_var]], .by_group = TRUE) %>%
-    mutate(
-      next_species = lead(.data[[species_var]]),
-      next_time    = lead(.data[[datetime_var]])
-    )
-
-  # After secondary (needs an additional row for the censoring event)
-  ## Another censoring species stops the survey
-  to_follow <- base %>%
-    filter(
-      .data[[species_var]] %in% secondary,
-      .data[["next_species"]] %in% c(primary, tertiary),
-      !is.na(.data[["next_time"]])  # guard: never clone NA timestamps
-    ) %>%
-    mutate(
-      !!rlang::sym(datetime_var) := .data[["next_time"]],
-      Event_type = "Censoring event - Following Censoring Species"
-    ) %>%
-    select(all_of(c(site_var, "PrimaryObs", "survey_id", datetime_var, species_var, "Event_type")))
-
-  # No censoring event (i.e. ending date not correctly defined for the site)
-  to_end <- base %>%
-    filter(.data[[species_var]] %in% secondary,
-           is.na(.data[["next_time"]])) %>%
-    mutate(
-      !!rlang::sym(datetime_var) := .data[[datetime_var]],
-      Event_type = "Censoring event - CT removed"
-    ) %>%
-    select(all_of(c(site_var, "PrimaryObs", "survey_id", datetime_var, species_var, "Event_type")))
-
-  # Combine original + censoring candidates ONCE (no compounding)
-  data <- bind_rows(
-    select(base, all_of(c(site_var, "PrimaryObs", "survey_id", datetime_var, species_var, "Event_type"))),
-    to_follow,
-    to_end
-  ) %>%
+    transmute(site = .data[[site_var]],
+              time = .data[[datetime_var]],
+              sp   = .data[[species_var]]) %>%
+    filter(sp %in% c(prim, sec, tertiary), time <= survey_end_date) %>%
+    arrange(site, time) %>%
+    group_by(site) %>%
+    mutate(is_break = sp %in% c(prim, tertiary),   # observations that close a survey
+           block    = cumsum(is_break),
+           last_obs = max(time)) %>%
+    ungroup()
+  
+  # Survey table: ONE row per observation of the primary species
+  surveys <- d %>%
+    filter(is_break) %>%
+    group_by(site) %>%
+    mutate(end_time   = lead(time),
+           end_reason = ifelse(is.na(end_time),
+                               "CT removed",
+                               "Censoring Species"),
+           end_time   = dplyr::coalesce(end_time, last_obs)) %>%
     ungroup() %>%
-    arrange(.data[[site_var]], .data[[datetime_var]])
-
-  # Keep DateTime as POSIXct and drop any accidental NA timestamps (defensive)
-  if (!inherits(data[[datetime_var]], "POSIXt")) {
-    data[[datetime_var]] <- as.POSIXct(data[[datetime_var]], tz = attr(survey_end_date, "tzone"))
-  }
-  data <- data %>% filter(!is.na(.data[[datetime_var]]))
-
-  # After primary (no additional row, just change the event_type status)
-  data <- data %>% group_by(across(all_of(site_var))) %>%
-    ## Another censoring species, but no secondary events in-between (censoring event = "No Secondary")
-    mutate(Event_type = ifelse(
-      .data[[species_var]] %in% primary &
-        lead(.data[[species_var]]) %in% c(primary, tertiary), "Censoring event - No Secondary", .data[["Event_type"]])) %>%
-    ## No censoring event (i.e. ending date not correctly defined for the site)
-    mutate(Event_type = ifelse(.data[[species_var]] %in% primary &
-      is.na(lead(.data[[species_var]])), "Censoring event - CT removed", .data[["Event_type"]])) %>%
-
-    # Add event information (1 = event, 0 = censoring)
-    mutate(event = ifelse(.data[["Event_type"]] %in% secondary, 1, 0),
-           status = 0) %>%
-    group_by(across(all_of("survey_id")))
-
-
-  # Add primary event information
-  ## Species name starting the survey
-  CensoringInfo = data %>%
-    group_by(across(all_of("survey_id"))) %>%
-    slice(1) %>%
-    dplyr::select(all_of(c("survey_id", species_var))) %>%
-    dplyr::rename(StartingSurvey = !!rlang::sym(species_var))
-
-  ## Primary species DateTime (required for PlotEvent function in calendar time)
-  data = left_join(data, CensoringInfo, by = "survey_id") %>%
-    dplyr::group_by(across(all_of("survey_id"))) %>%
-    dplyr::arrange(.data[[datetime_var]], .by_group = TRUE) %>%
-    dplyr::mutate(datetime_primary = dplyr::first(.data[[datetime_var]])) %>%
-    dplyr::ungroup()
-
-  data <- data %>% group_by(across(all_of(site_var))) %>%
-    # Keep only post_primary survey
-    filter(.data[["StartingSurvey"]] %in% primary) %>%
-    # Keep only survey with at least one secondary event
-    group_by(across(all_of("survey_id"))) %>%
-    filter(any(.data[["event"]]==1)) %>%
-    # Calculate t.start and t.stop
-    mutate(t.stop = ifelse(is.na(lag(.data[[datetime_var]])), 0, # Primary event: t.stop = 0
-                           ifelse(lag(.data[[datetime_var]]) == .data[[datetime_var]], difftime(.data[[datetime_var]]+1, lag(.data[[datetime_var]]), units = time_unit), # Ties forbidden -> add 1 sec
-                                  difftime(.data[[datetime_var]], lag(.data[[datetime_var]]), units = time_unit))) %>% cumsum(), # Secondary events: t.stop = cumulative time between previous events
-           t.start = lag(.data[["t.stop"]])) %>%
-    # Remove primary events
-    filter(!(.data[[species_var]] %in% primary)) %>%
-    # Secondary event number
-    mutate(enum = row_number())
-
-  # Remove event after survey duration limit
-  data <- data %>% filter(.data[["t.start"]] < survey_duration) %>%
-    mutate(event  = ifelse(.data[["t.stop"]] > survey_duration, 0, .data[["event"]]),
-           Event_type = ifelse(.data[["t.stop"]] > survey_duration, "Censoring event - Survey end", .data[["Event_type"]]),  # Censoring event
-           t.stop = ifelse(.data[["t.stop"]] > survey_duration, survey_duration, .data[["t.stop"]])) %>%  # t.stop of censoring event = survey duration
-
-    # Column information
-    select(all_of(c(site_var, "survey_id", "datetime_primary", "StartingSurvey", species_var, datetime_var, "t.start", "t.stop", "event", "status", "enum"))) %>%
-    rename(primary = !!rlang::sym("StartingSurvey"),
-           secondary = !!rlang::sym(species_var))
-
-  return(data)
-
+    filter(sp %in% prim) %>%
+    transmute(site, block,
+              survey_id        = paste0(site, "-", block),
+              primary          = sp,
+              datetime_primary = time,
+              end_time, end_reason)
+  
+  # Recurrent events: secondary observations attached to their survey
+  events <- d %>%
+    filter(sp == sec) %>%
+    inner_join(surveys, by = c("site", "block"))   # drops secondary observations outside any survey
+  
+  # Stack: start row (temporary) / events / censoring
+  rows <- bind_rows(
+    surveys %>% mutate(time = datetime_primary, ord = 0L, event = 0L,
+                       Event_type = "start"),
+    events  %>% mutate(ord = 1L, event = 1L, Event_type = sec),
+    surveys %>% mutate(time = end_time, ord = 2L, event = 0L,
+                       Event_type = end_reason)
+  ) %>%
+    mutate(t = as.numeric(difftime(time, datetime_primary, units = time_unit))) %>%
+    # Truncate at the maximum duration: events at or beyond it are dropped and
+    # the censoring row is pulled back to survey_duration
+    filter(!(ord == 1L & t >= survey_duration)) %>%
+    mutate(Event_type = ifelse(ord == 2L & t > survey_duration,
+                               "Survey end", Event_type),
+           t          = ifelse(ord == 2L, pmin(t, survey_duration), t))
+  
+  # t.start / t.stop, then tidy up
+  rows %>%
+    arrange(site, datetime_primary, survey_id, t, ord) %>%
+    group_by(survey_id, t) %>%
+    mutate(t.stop = t + (row_number() - 1) * eps) %>%   # ties: shift by one second
+    group_by(survey_id) %>%
+    mutate(t.start = lag(t.stop),
+           enum    = row_number() - 1L) %>%
+    ungroup() %>%
+    filter(ord > 0L) %>%                                # drop the start row
+    # Recompute the timestamp of "Survey end" censoring rows, keeping POSIXct
+    mutate(time = dplyr::if_else(
+      Event_type == "Survey end",
+      datetime_primary + as.difftime(survey_duration, units = time_unit),
+      time)) %>%
+    transmute(!!site_var := site,
+              survey_id,
+              datetime_primary,
+              primary,
+              secondary = sec,
+              !!datetime_var := time,
+              t.start, t.stop, event, Event_type, enum)
 }
