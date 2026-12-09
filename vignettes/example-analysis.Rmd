@@ -51,8 +51,8 @@ The `matrix` covariate contains information about the environment in which the c
 
 ## Defining the parameters of the survey
 In the next step, we have to define which species we want to consider as the **primary** and **secondary**. This is important, as this dictates the direction of the effect.
-Below we define "Deer" as the primary species and "Coyote" as secondary, thus the model will estimate how the presence of Deer affects the time until the occurence of a Coyote.
-Occurence of a **tertiary** species will be considered a censoring event.
+Below we define "Deer" as the primary species and "Coyote" as secondary, thus the model will estimate how the presence of Deer affects the time until the occurrence of a Coyote.
+Occurrence of a **tertiary** species will be considered a censoring event.
 Finally, we have to set the end date of the study.
 The last two arguments do not necessarily need to be specified, the default is to take all species outside of primary and secondary as tertiary and the maximum date in the data as survey end date.
 
@@ -72,12 +72,12 @@ end_date = max(murphy$DateTime)
 The data transformation for analysis consists of 2 steps
 
   1) transform data to general recurrent events formats (function `ct_to_recurrent`).
-  Here, at each site, we look for the first occurence of the primary species, which indicates the start of the first survey at this site. Covariate information is added as needed. Occurence of the secondary species will be considered a (recurrent) event within each survey, and the survey at that site continues until
-      - occurence of a tertiary species (end of survey -> censoring)
+  Here, at each site, we look for the first occurrence of the primary species, which indicates the start of the first survey at this site. Covariate information is added as needed. Occurrence of the secondary species will be considered a (recurrent) event within each survey, and the survey at that site continues until
+      - occurrence of a tertiary species (end of survey -> censoring)
       - end of survey period (`survey_duration` -> administrative censoring)
-      - re-occurence of the primary species (start of a new survey)
+      - re-occurrence of the primary species (start of a new survey)
 
-  2) transform the "piece-wise exponential data" (PED) format for analysis using PAMMs (function `as_ped` from **`pammtools`** package). This transforms the time-to-event data from the recurrence data from step 1. by splitting the time-axis in intervals which facilitates estimation of the hazard for an occurence of the secondary species (see [here](https://adibender.github.io/pammtools/articles/data-transformation.html) and [here](https://adibender.github.io/pammtools/articles/recurrent-events.html))
+  2) transform the "piece-wise exponential data" (PED) format for analysis using PAMMs (function `as_ped` from **`pammtools`** package). This transforms the time-to-event data from the recurrence data from step 1. by splitting the time-axis in intervals which facilitates estimation of the hazard for an occurrence of the secondary species (see [here](https://adibender.github.io/pammtools/articles/data-transformation.html) and [here](https://adibender.github.io/pammtools/articles/recurrent-events.html))
 
 
 ```{r, eval = TRUE}
@@ -159,7 +159,7 @@ correspondingly uncertain.
 In the final step, we fit a model to the PED data, which differs depending on the
 assumptions about the process. Here we fit 4 models
 
-- `m_null`: baseline model for hazard of Coyote occurence (without covariates)
+- `m_null`: baseline model for hazard of Coyote occurrence (without covariates)
 - `m_ph`: proportional hazards model for the effect of landscape
 - `m_tv`: stratified hazards model (each landscape category has its own baseline hazard)
 - `m_re`: As `m_tv` but with random effect for camera trap site
@@ -204,7 +204,7 @@ to visualize non-linear effects is to
 
 The **`pammtools`** package provides helper functions for the first two steps.
 
-In the first plot, the hazard for the occurence of coyotes is highest directly
+In the first plot, the hazard for the occurrence of coyotes is highest directly
 after a deer sighting and decreases over the first days, after which it remains
 roughly stable. The decrease is small relative to the uncertainty, however: the
 confidence band is wide, the time-varying term `s(tend)` is not significant in
@@ -222,14 +222,14 @@ p_null = ggplot(ndf_null, aes(x = tend, y = hazard)) +
    geom_line() +
    geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = .3) +
    xlab("Time after white-tailed deer sighting (in days)") +
-   ylab("Hazard for coyote occurence")
+   ylab("Hazard for coyote occurrence")
 print(p_null)
 ```
 
-In the second plot, we plot the hazards for coyote occurence for each category
+In the second plot, we plot the hazards for coyote occurrence for each category
 of landscape (`matrix`) in one plot (left panel) and their hazard ratio (right panel).
 The hazard ratio does not change noticeably over time, which supports the
-proportional hazards model `m_ph`. There, the hazard for coyote occurence after a
+proportional hazards model `m_ph`. There, the hazard for coyote occurrence after a
 deer sighting is higher in forest than in agriculturally developed landscape.
 The evidence for this is moderate: the effect is smaller and no longer significant
 once `m_re` accounts for differences between camera trap sites, so part of it may
@@ -245,7 +245,7 @@ p_tv = ggplot(ndf_tv, aes(x = tend, y = hazard, colour = matrix)) +
    geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = .3) +
    scale_color_manual(values = c("#999999", "#E69F00"))  +
    xlab("Time after white-tailed deer sighting (in days)") +
-   ylab("Hazard for coyote occurence")
+   ylab("Hazard for coyote occurrence")
 ndf_hr <- ped %>%
     make_newdata(tend = unique(tend), matrix = c("agdev")) %>%
     add_hazard(m_tv, reference = list(matrix = "forest"))
@@ -253,6 +253,6 @@ p_hr = ggplot(ndf_hr, aes(x = tend, y = hazard)) +
    geom_line() +
    geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = .3) +
    xlab("Time after white-tailed deer sighting (in days)") +
-   ylab("Hazard ratio for coyote occurence\n (agdev/forest)")
+   ylab("Hazard ratio for coyote occurrence\n (agdev/forest)")
 p_tv + p_hr
 ```
