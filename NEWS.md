@@ -1,3 +1,17 @@
+# ctrecurrent 0.2.1
+
+- The example vignette is updated to the corrected `ct_to_recurrent()`. Its
+  interpretation was based on the output of 0.1.x and overstated the results: the
+  hazard of coyote occurence decreases only slightly after a deer sighting, with wide
+  confidence bands, and landscape (`matrix`) shows a moderate effect that weakens once
+  site-level differences are taken into account.
+- The vignette now reports how surveys end and how long they last. Most surveys end
+  with the next primary or tertiary observation long before `survey_duration`, and
+  most contain no observation of the secondary species.
+- Fixed axis labels in the vignette: the plots show the hazard, not the log-hazard,
+  and the hazard-ratio label was missing a parenthesis. Fixed the function name in the
+  introduction (`ct_to_recurrent`).
+
 # ctrecurrent 0.2.0
 
 ## Surveys without a secondary observation were dropped
