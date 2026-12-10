@@ -19,7 +19,7 @@ opts_chunk$set(
 
 The goal of **`ctrecurrent`** is to transform the camera trap data into a format
 suitable for recurrent event analysis.
-It contains the function `ct_torecurrent` to do so, requiring a data frame with the
+It contains the function `ct_to_recurrent` to do so, requiring a data frame with the
 following information for each observation^[If your data is a different format, you can try to bring it into the required format before using the functions provided here, or post an issue on GitHub if you use a common camera trap format, so we can extend the provided functionality.]:
 
 - Site ID,
@@ -51,8 +51,8 @@ The `matrix` covariate contains information about the environment in which the c
 
 ## Defining the parameters of the survey
 In the next step, we have to define which species we want to consider as the **primary** and **secondary**. This is important, as this dictates the direction of the effect.
-Below we define "Deer" as the primary species and "Coyote" as secondary, thus the model will estimate how the presence of Deer affects the time until the occurence of a Coyote.
-Occurence of a **tertiary** species will be considered a censoring event.
+Below we define "Deer" as the primary species and "Coyote" as secondary, thus the model will estimate how the presence of Deer affects the time until the occurrence of a Coyote.
+Occurrence of a **tertiary** species will be considered a censoring event.
 Finally, we have to set the end date of the study.
 The last two arguments do not necessarily need to be specified, the default is to take all species outside of primary and secondary as tertiary and the maximum date in the data as survey end date.
 
@@ -72,12 +72,12 @@ end_date = max(murphy$DateTime)
 The data transformation for analysis consists of 2 steps
 
   1) transform data to general recurrent events formats (function `ct_to_recurrent`).
-  Here, at each site, we look for the first occurence of the primary species, which indicates the start of the first survey at this site. Covariate information is added as needed. Occurence of the secondary species will be considered a (recurrent) event within each survey, and the survey at that site continues until
-      - occurence of a tertiary species (end of survey -> censoring)
+  Here, at each site, we look for the first occurrence of the primary species, which indicates the start of the first survey at this site. Covariate information is added as needed. Occurrence of the secondary species will be considered a (recurrent) event within each survey, and the survey at that site continues until
+      - occurrence of a tertiary species (end of survey -> censoring)
       - end of survey period (`survey_duration` -> administrative censoring)
-      - re-occurence of the primary species (start of a new survey)
+      - re-occurrence of the primary species (start of a new survey)
 
-  2) transform the "piece-wise exponential data" (PED) format for analysis using PAMMs (function `as_ped` from **`pammtools`** package). This transforms the time-to-event data from the recurrence data from step 1. by splitting the time-axis in intervals which facilitates estimation of the hazard for an occurence of the secondary species (see [here](https://adibender.github.io/pammtools/articles/data-transformation.html) and [here](https://adibender.github.io/pammtools/articles/recurrent-events.html))
+  2) transform the "piece-wise exponential data" (PED) format for analysis using PAMMs (function `as_ped` from **`pammtools`** package). This transforms the time-to-event data from the recurrence data from step 1. by splitting the time-axis in intervals which facilitates estimation of the hazard for an occurrence of the secondary species (see [here](https://adibender.github.io/pammtools/articles/data-transformation.html) and [here](https://adibender.github.io/pammtools/articles/recurrent-events.html))
 
 
 ```{r, eval = TRUE}
@@ -94,7 +94,7 @@ recu = ct_to_recurrent(
   site_var        = "Site",
   survey_end_date = end_date,
   survey_duration = 30)
-recu |> select(Site, survey_id, t.start, t.stop, event, status, enum)
+recu |> select(Site, survey_id, t.start, t.stop, event, enum)
 
 # Merge covariate information with recurrent events data table
 cov = murphy %>%
@@ -106,14 +106,14 @@ data |> select(Site, survey_id, primary, secondary, t.start, t.stop, event, matr
 
 # Events plot
 reReg::plotEvents(
-  Recur(t.start %to% t.stop, survey_id, event, status) ~ 1,
+  Recur(t.start %to% t.stop, survey_id, event) ~ 1,
   data = data,
   xlab = "Time in days",
   ylab = "Subjects arranged by terminal time")
 
 # By levels of matrix landscape
 reReg::plotEvents(
-  Recur(t.start %to% t.stop, survey_id, event, status) ~ matrix,
+  Recur(t.start %to% t.stop, survey_id, event) ~ matrix,
   data = data,
   xlab = "Time in days",
   ylab = "Subjects arranged by terminal time")
@@ -137,11 +137,29 @@ ped |>
 
 ```
 
+```{r, include = FALSE}
+n_surveys  <- length(unique(recu$survey_id))
+end_reason <- table(recu$Event_type[recu$event == 0])
+surv_len   <- tapply(recu$t.stop, recu$survey_id, max)
+```
+
+Note that `survey_duration` is an upper limit, not the length of a typical survey.
+Of the `r n_surveys` surveys (one per deer observation),
+`r end_reason[["Censoring Species"]]` end with the next observation of a primary
+or tertiary species, `r end_reason[["CT removed"]]` with the last observation at
+their site, and only `r end_reason[["Survey end"]]` reach `survey_duration`.
+The median survey lasts `r round(median(surv_len), 1)` days, and most surveys
+contain no coyote observation at all. These surveys still contribute their time at
+risk and must stay in the data; dropping them would overestimate the hazard.
+The number of surveys still at risk falls quickly with time since the deer
+observation, so estimates for later time points rest on few surveys and are
+correspondingly uncertain.
+
 ## Fit the model
 In the final step, we fit a model to the PED data, which differs depending on the
 assumptions about the process. Here we fit 4 models
 
-- `m_null`: baseline model for hazard of Coyote occurence (without covariates)
+- `m_null`: baseline model for hazard of Coyote occurrence (without covariates)
 - `m_ph`: proportional hazards model for the effect of landscape
 - `m_tv`: stratified hazards model (each landscape category has its own baseline hazard)
 - `m_re`: As `m_tv` but with random effect for camera trap site
@@ -186,8 +204,14 @@ to visualize non-linear effects is to
 
 The **`pammtools`** package provides helper functions for the first two steps.
 
-In the first plot, we can see the attraction effect of deer on coyotes
-lasts for about 5 days. Afterwards the hazard for the occurence of coyotes is constant (the wigglines can be ignored since the uncertainty is quiet high).
+In the first plot, the hazard for the occurrence of coyotes is highest directly
+after a deer sighting and decreases over the first days, after which it remains
+roughly stable. The decrease is small relative to the uncertainty, however: the
+confidence band is wide, the time-varying term `s(tend)` is not significant in
+`m_null`, and the data are also compatible with a constant hazard. Towards the end
+of the time axis few surveys remain at risk and no coyote is observed after
+day 25, so the band widens strongly there and the shape of the curve carries
+little information.
 ```{r}
 
  # Null model
@@ -198,14 +222,18 @@ p_null = ggplot(ndf_null, aes(x = tend, y = hazard)) +
    geom_line() +
    geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = .3) +
    xlab("Time after white-tailed deer sighting (in days)") +
-   ylab("Log-hazard for coyote occurence")
+   ylab("Hazard for coyote occurrence")
 print(p_null)
 ```
 
-In the second plot, we plot the hazards for coyote occurence for each category
-of landscape (`matrix`) in one plot (left panel) and their hazard ratio(right panel).
-This indicates (hazard ratio = 1), that given a sighting of a deer (primary),
-occurence of coyotes is not affected by the type of landscape in which the deer was sighted.
+In the second plot, we plot the hazards for coyote occurrence for each category
+of landscape (`matrix`) in one plot (left panel) and their hazard ratio (right panel).
+The hazard ratio does not change noticeably over time, which supports the
+proportional hazards model `m_ph`. There, the hazard for coyote occurrence after a
+deer sighting is higher in forest than in agriculturally developed landscape.
+The evidence for this is moderate: the effect is smaller and no longer significant
+once `m_re` accounts for differences between camera trap sites, so part of it may
+reflect a few sites with many coyote observations rather than the landscape itself.
 
 ```{r, fig.width = 10, fig.height= 3}
 # Stratified hazards
@@ -217,7 +245,7 @@ p_tv = ggplot(ndf_tv, aes(x = tend, y = hazard, colour = matrix)) +
    geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = .3) +
    scale_color_manual(values = c("#999999", "#E69F00"))  +
    xlab("Time after white-tailed deer sighting (in days)") +
-   ylab("Log-hazard for coyote occurence")
+   ylab("Hazard for coyote occurrence")
 ndf_hr <- ped %>%
     make_newdata(tend = unique(tend), matrix = c("agdev")) %>%
     add_hazard(m_tv, reference = list(matrix = "forest"))
@@ -225,6 +253,6 @@ p_hr = ggplot(ndf_hr, aes(x = tend, y = hazard)) +
    geom_line() +
    geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = .3) +
    xlab("Time after white-tailed deer sighting (in days)") +
-   ylab("Hazard ratio for coyote occurence\n (agdev/forest")
+   ylab("Hazard ratio for coyote occurrence\n (agdev/forest)")
 p_tv + p_hr
 ```

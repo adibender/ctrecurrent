@@ -15,14 +15,19 @@ test_that("Trafo works with correct inputs (default: days)", {
     survey_end_date = end_date,
     survey_duration = 30)
 
-  expect_equal(dim(recu), c(221, 11))
+  expect_equal(dim(recu), c(1659, 11))
   expect_set_equal(
     colnames(recu),
     c("Site", "survey_id", "datetime_primary", "primary", "secondary", "DateTime",
-      "t.start", "t.stop", "event", "status", "enum")
+      "t.start", "t.stop", "event", "Event_type", "enum")
   )
+  # Keyed on the survey rather than on row positions, so the assertion survives a
+  # change in row order.
+  one <- as.data.frame(
+    recu[recu$survey_id == "2016BE15-3", c("t.start", "t.stop", "event", "enum")],
+    row.names = NULL)
   expect_equal(
-    as.data.frame(recu[1:2, c("t.start", "t.stop", "event", "enum")]),
+    one,
     data.frame(t.start = c(0, 10.78403), t.stop = c(10.78403, 30), event = c(1, 0), enum = c(1L, 2L)),
     tolerance = 1e-5
   )
